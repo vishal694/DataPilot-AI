@@ -2,6 +2,8 @@
 
 A Python command-line application that turns natural-language questions into SQL. It inspects the connected database schema, asks a follow-up question when the request is ambiguous, validates generated SQL, and executes the query.
 
+[Read the architecture guide](./ARCHITECTURE.md) for module responsibilities, workflow diagrams, shared state, and execution boundaries.
+
 ## How it works
 
 1. Classifies the user's intent.
