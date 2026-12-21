@@ -1,22 +1,24 @@
 # Text-to-SQL with a Clarification Engine
 
-A Python command-line application that turns natural-language questions into SQL. It inspects the connected database schema, asks a follow-up question when the request is ambiguous, validates generated SQL, and executes the query.
+A Python command-line application that turns natural-language questions into SQL. It inspects the connected database schema, asks a follow-up question when the request is ambiguous, validates generated SQL, and executes the query. The database and SQL validator are currently configured for MySQL.
 
 [Read the architecture guide](./ARCHITECTURE.md) for module responsibilities, workflow diagrams, shared state, and execution boundaries.
 
 ## How it works
 
 1. Classifies the user's intent.
-2. Reads table and column metadata from the configured database.
+2. Reads table, column, key, and index metadata from the configured MySQL database.
 3. Requests clarification when needed.
 4. Generates SQL through OpenRouter.
-5. Validates the SQL as a single `SELECT` query and applies a maximum row limit.
+5. Validates SQL as one `SELECT` or `UNION` statement and applies a maximum row limit.
 6. Executes the query and displays the results.
+
+**Known dialect mismatch:** the SQL-generation prompt still requests PostgreSQL syntax, while validation parses MySQL. This can cause generated SQL to fail validation and retry.
 
 ## Requirements
 
 - Python 3.10 or later
-- A PostgreSQL database with tables accessible to the configured database user
+- A MySQL database with tables accessible to the configured database user
 - An OpenRouter API key and a model identifier
 
 ## Setup
@@ -33,11 +35,14 @@ Create a `.env` file in the project root with the following required settings:
 
 ```dotenv
 OPENROUTER_API_KEY=your_openrouter_api_key
+OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
 OPENROUTER_MODEL_DEFAULT=your_model_identifier
-DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/database_name
+DATABASE_TYPE=mysql
+SQL_DIALECT=mysql
+DATABASE_URL=mysql+pymysql://user:password@localhost:3306/database_name
 ```
 
-Optional settings include `OPENROUTER_MODEL_INTENT`, `OPENROUTER_MODEL_CLARIFICATION`, `OPENROUTER_MODEL_SQL`, `OPENROUTER_MODEL_REPAIR`, `LANGSMITH_TRACING`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`, `MAX_SQL_RETRIES`, `MAX_RESULT_ROWS`, and `QUERY_TIMEOUT_SECONDS`.
+Optional settings include per-stage model names (`OPENROUTER_MODEL_INTENT`, `OPENROUTER_MODEL_CLARIFICATION`, `OPENROUTER_MODEL_SQL`, and `OPENROUTER_MODEL_REPAIR`), LangSmith settings, connection-pool settings, and execution/result settings such as `MAX_SQL_RETRIES` and `MAX_RESULT_ROWS`. See [ARCHITECTURE.md](./ARCHITECTURE.md) for the current active behavior and settings that are not wired into the workflow.
 
 ## Run
 
@@ -51,4 +56,4 @@ Enter a question at the prompt. If the application needs more detail, answer its
 
 ## Safety note
 
-The application restricts generated statements to `SELECT` queries and caps returned rows, but these checks are not a substitute for database permissions. Use a database account with read-only access and only the minimum permissions required. Never commit API keys, database credentials, or your `.env` file.
+The active workflow restricts generated statements to `SELECT`/`UNION` queries and caps returned rows. The executor does not currently enforce a read-only transaction or apply `QUERY_TIMEOUT_SECONDS`; use a database account with read-only access and only the minimum permissions required. Never commit API keys, database credentials, or your `.env` file.
