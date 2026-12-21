@@ -1,4 +1,3 @@
-
 from validator.query_type_validator import QueryTypeValidator
 
 import pytest
