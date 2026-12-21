@@ -165,6 +165,35 @@ def build_workflow():
 
         return "failure"
 
+    # Node: Reject unsupported SQL operations
+    def reject_operation_node(state: AgentState):
+
+        intent = state["intent"]
+
+        return {
+            "error": (
+                f"{intent.operation} operation is not supported "
+                "by the current DataPilot AI execution workflow."
+            ),
+            "status": "rejected",
+            "explanation": intent.explanation
+        }
+
+    # Route based on detected operation
+    def intent_router(state: AgentState):
+
+        intent = state["intent"]
+
+        # Initial application supports SELECT only.
+        if (
+            intent.intent == "SQL_QUERY"
+            and intent.operation == "SELECT"
+        ):
+            return "continue"
+
+        return "reject"
+
+
     # Build graph
     graph = StateGraph(AgentState)
 
@@ -182,10 +211,9 @@ def build_workflow():
     graph.add_node("validate_sql", validation_node)
     graph.add_node("execute_sql", execution_node)
     graph.add_node("failure", failure_node)
-
+    graph.add_node("reject_operation", reject_operation_node)
     graph.set_entry_point("intent")
 
-    graph.add_edge("intent", "schema")
     graph.add_edge("schema", "clarification_analysis")
 
     graph.add_conditional_edges(
@@ -196,6 +224,16 @@ def build_workflow():
             "generate_sql": "generate_sql"
         }
     )
+    graph.add_conditional_edges(
+        "intent",
+        intent_router,
+        {
+            "continue": "schema",
+            "reject": "reject_operation"
+        }
+    )
+
+    graph.add_edge("reject_operation", END)
 
     graph.add_edge("ask_clarification", "generate_sql")
     graph.add_edge("generate_sql", "validate_sql")

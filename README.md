@@ -6,12 +6,15 @@ A Python command-line application that turns natural-language questions into SQL
 
 ## How it works
 
-1. Classifies the user's intent.
-2. Reads table, column, key, and index metadata from the configured MySQL database.
-3. Requests clarification when needed.
-4. Generates SQL through OpenRouter.
-5. Validates SQL as one `SELECT` or `UNION` statement and applies a maximum row limit.
-6. Executes the query and displays the results.
+1. Classifies the user's intent and requested database operation.
+2. Rejects requests unless they are classified as `SQL_QUERY` with a `SELECT` operation.
+3. Reads table, column, key, and index metadata from the configured MySQL database.
+4. Requests clarification when needed.
+5. Generates SQL through OpenRouter.
+6. Validates SQL as one `SELECT` or `UNION` statement and applies a maximum row limit.
+7. Executes the query and displays the results.
+
+Schema queries, general questions, and non-`SELECT` SQL operations are currently rejected before schema inspection or SQL generation.
 
 **Known dialect mismatch:** the SQL-generation prompt still requests PostgreSQL syntax, while validation parses MySQL. This can cause generated SQL to fail validation and retry.
 

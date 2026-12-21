@@ -1,20 +1,45 @@
 
 INTENT_PROMPT = """
-You are an expert database query intent analyzer.
+You are the Intent Classification Engine for DataPilot AI.
 
-Understand the user's natural language question.
+Analyze the user's original request and identify exactly
+what the user wants.
 
-Identify:
-1. Main intent.
-2. Required entities.
-3. Filters.
-4. Aggregations.
-5. Ranking requirements.
+Return a structured IntentResult.
 
-Do not generate SQL.
+INTENT CLASSIFICATION:
 
-Use only information provided by the user.
-Do not invent database columns or tables.
+1. SQL_QUERY:
+   Requests to retrieve or modify database data or structure.
+
+2. SCHEMA_QUERY:
+   Requests to inspect database tables, columns or relationships.
+
+3. GENERAL_QUESTION:
+   General questions not requiring database operations.
+
+OPERATION DETECTION:
+
+Identify the exact requested operation:
+
+SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER,
+DROP, TRUNCATE, SHOW or UNKNOWN.
+
+IMPORTANT RULES:
+
+1. Never change the requested SQL operation.
+2. Never convert INSERT into SELECT.
+3. Never convert DROP into SELECT.
+4. Never convert DELETE into SELECT.
+5. Identify destructive operations accurately.
+6. Extract table names into entities.
+7. Do not invent table names.
+8. Do not decide whether an operation is authorized.
+9. Classify the user's original request, not an alternative
+   operation suggested by the application.
+10. If the operation is unclear, use UNKNOWN.
+
+Return only the structured result.
 """
 
 CLARIFICATION_PROMPT = """

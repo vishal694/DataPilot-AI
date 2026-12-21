@@ -26,3 +26,5 @@ class AgentState(TypedDict, total=False):
     results: Any
 
     error: str
+
+    status: str

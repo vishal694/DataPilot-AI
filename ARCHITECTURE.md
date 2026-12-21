@@ -29,7 +29,9 @@ The workflow is the coordinator. It does not contain model prompts or database p
 ```mermaid
 flowchart TD
     Start([CLI receives a question]) --> Intent[Analyze intent]
-    Intent --> Schema[Inspect database schema]
+    Intent --> Gate{SQL_QUERY and SELECT?}
+    Gate -->|Yes| Schema[Inspect database schema]
+    Gate -->|No| Reject[Return rejected status and explanation]
     Schema --> Clarify[Assess ambiguity]
     Clarify -->|Ready| Generate[Generate SQL]
     Clarify -->|Clarification required| Interrupt[Pause graph with a question]
@@ -44,7 +46,9 @@ flowchart TD
     Validate -->|Invalid; retry limit reached| Failure([Return validation failure])
 ```
 
-The CLI starts each question with `attempts = 0` and a new UUID thread ID. When the clarification node interrupts, the CLI displays the question, reason, and optional choices, then resumes the same graph invocation with the user's answer. The graph creates a `final_question` by appending that answer to the original question.
+The intent node classifies the request before any database schema access. Only `intent == "SQL_QUERY"` with `operation == "SELECT"` continues. Other operations, schema requests, and general questions terminate at the rejection node with an error, `status == "rejected"`, and the classifier explanation.
+
+The CLI starts each accepted SQL question with `attempts = 0` and a new UUID thread ID. When the clarification node interrupts, the CLI displays the question, reason, and optional choices, then resumes the same graph invocation with the user's answer. The graph creates a `final_question` by appending that answer to the original question.
 
 The generation node increments `attempts` for each SQL generation. Invalid SQL is sent back to generation with the validation error until `MAX_SQL_RETRIES` is reached. A valid query goes to execution; a query that remains invalid at the limit goes to the failure node.
 
@@ -53,9 +57,9 @@ The generation node increments `attempts` for each SQL generation. Invalid SQL i
 | Area | Responsibility |
 | --- | --- |
 | `src/main.py` | Reads terminal input, creates a workflow thread ID, invokes/resumes the graph, and prints results. |
-| `src/graph/workflow.py` | Builds the LangGraph nodes and conditional routes for intent, schema, clarification, generation, validation, execution, and failure. |
-| `src/graph/state.py` | Defines the optional state fields shared between graph nodes in `AgentState`. |
-| `src/engines/intent_engine.py` | Uses a structured model response to identify intent, entities, filters, and aggregation. |
+| `src/graph/workflow.py` | Builds the LangGraph nodes and conditional routes. It rejects requests unless intent is `SQL_QUERY` and operation is `SELECT`, before schema inspection or SQL generation. |
+| `src/graph/state.py` | Defines the optional state fields shared between graph nodes in `AgentState`, including request status. |
+| `src/engines/intent_engine.py` | Uses a structured model response to classify request intent and requested operation, and identify entities, filters, aggregation, confidence, and explanation. |
 | `src/engines/clarification_engine.py` | Uses the question, intent, and schema context to decide whether clarification is required. |
 | `src/engines/sql_generation_engine.py` | Generates SQL and an explanation using the request, schema, intent, clarification answer, and any prior validation error. Its prompt currently requests PostgreSQL SQL, which conflicts with the MySQL validator dialect. |
 | `src/engines/sql_validation_engine.py` | Parses MySQL SQL with SQLGlot, permits one `SELECT` or `UNION` statement, rejects unsafe operations, applies the configured row limit, and normalizes the SQL. |
@@ -67,8 +71,8 @@ The generation node increments `attempts` for each SQL generation. Invalid SQL i
 | `src/validator/permission_validator.py` | Checks configured operation permissions and blocks destructive operations; the active SQL workflow calls it only for `SELECT`. |
 | `src/validator/query_type_validator.py` | Identifies MySQL statement types as a standalone utility; it is not called by the active workflow. |
 | `src/core/llm.py` | Creates cached `ChatOpenAI` clients configured for OpenRouter and exposes structured-output clients. |
-| `src/prompts/templates.py` | Holds the intent, clarification, and SQL-generation prompt templates. |
-| `src/schemas/ai_schemas.py` | Defines Pydantic response schemas for intent, clarification, and SQL generation. |
+| `src/prompts/templates.py` | Holds the intent-classification, clarification, and SQL-generation prompt templates. |
+| `src/schemas/ai_schemas.py` | Defines Pydantic response schemas for intent, clarification, and SQL generation. Intent results constrain intent categories and operation names. |
 | `src/config/settings.py` | Loads required and optional settings from the environment and root `.env` file. |
 
 `src/config/config.py` is a second settings implementation, but the active workflow imports `config.settings`. The files under `src/agents/`, `src/services/`, and `src/utils/` are currently empty and are not part of the active request path.
@@ -80,7 +84,8 @@ The generation node increments `attempts` for each SQL generation. Invalid SQL i
 | Field | Purpose |
 | --- | --- |
 | `question` | Original user question. |
-| `intent` | Structured intent analysis result. |
+| `intent` | Structured intent analysis result, including request category and operation. |
+| `status` | Request status, including `rejected` for unsupported intent/operation combinations. |
 | `schema_context` | Text description of database tables and relationships. |
 | `clarification` | Structured clarification decision and any proposed question/options. |
 | `clarification_answer` | Answer collected by the CLI after an interrupt. |
@@ -90,7 +95,7 @@ The generation node increments `attempts` for each SQL generation. Invalid SQL i
 | `validation_error` | Latest SQL validation error, or `None` after successful validation. |
 | `attempts` | Number of SQL-generation attempts in this graph run. |
 | `results` | Execution result containing success, columns, rows, and row count, or an execution error. |
-| `error` | Workflow-level failure message when retries are exhausted. |
+| `error` | Rejection reason for unsupported requests or failure message when SQL retries are exhausted. |
 
 The graph uses LangGraph's in-memory `MemorySaver`. The CLI generates a new thread ID for each submitted question, so the current implementation does not provide durable checkpoint storage or conversation continuity between separate questions.
 

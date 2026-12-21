@@ -1,23 +1,36 @@
-# Never rely on unstructured LLM responses for important application decisions.
-from typing import Literal
 
+from typing import Literal
 from pydantic import BaseModel, Field
+
 
 class IntentResult(BaseModel):
 
-    intent: str = Field(
-        description="Detected user intent"
-    )
+    intent: Literal[
+        "SQL_QUERY",
+        "SCHEMA_QUERY",
+        "GENERAL_QUESTION"
+    ]
 
-    entities: list[str] = Field(
-        default_factory=list
-    )
+    operation: Literal[
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE",
+        "CREATE",
+        "ALTER",
+        "DROP",
+        "TRUNCATE",
+        "SHOW",
+        "UNKNOWN"
+    ] = "UNKNOWN"
 
-    filters: list[str] = Field(
-        default_factory=list
-    )
+    entities: list[str] = Field(default_factory=list)
+
+    filters: list[str] = Field(default_factory=list)
 
     aggregation: str | None = None
+
+    confidence: float = Field(ge=0, le=1)
 
     explanation: str
 
@@ -33,21 +46,15 @@ class ClarificationResult(BaseModel):
 
     reason: str | None = None
 
-    options: list[str] = Field(
-        default_factory=list
-    )
+    options: list[str] = Field(default_factory=list)
 
     normalized_request: str | None = None
 
 
 class SQLGenerationResult(BaseModel):
 
-    sql: str = Field(
-        description="SELECT query"
-    )
+    sql: str = Field(description="SELECT query")
 
     explanation: str
 
-    tables_used: list[str] = Field(
-        default_factory=list
-    )
+    tables_used: list[str] = Field(default_factory=list)
