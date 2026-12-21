@@ -1,10 +1,16 @@
 
+from config.settings import settings
 from engines.sql_validation_engine import SQLValidationEngine
 
 
-def test_sql_validation():
+def test_sql_validation(monkeypatch):
 
     validator = SQLValidationEngine()
+    monkeypatch.setattr(settings, "ENABLE_QUERY_EXECUTION", True)
+    monkeypatch.setattr(settings, "ALLOW_SELECT", True)
+    monkeypatch.setattr(settings, "ALLOW_INSERT", True)
+    monkeypatch.setattr(settings, "ALLOW_UPDATE", True)
+    monkeypatch.setattr(settings, "ALLOW_DELETE", True)
 
     test_cases = [
         (
@@ -28,9 +34,9 @@ def test_sql_validation():
             True
         ),
         (
-            "INSERT blocked",
+            "INSERT allowed",
             "INSERT INTO customers (name) VALUES ('John')",
-            False
+            True
         ),
         (
             "UPDATE blocked",
@@ -38,9 +44,19 @@ def test_sql_validation():
             False
         ),
         (
+            "UPDATE with WHERE allowed",
+            "UPDATE customers SET name = 'Alex' WHERE id = 1",
+            True
+        ),
+        (
             "DELETE blocked",
             "DELETE FROM customers",
             False
+        ),
+        (
+            "DELETE with WHERE allowed",
+            "DELETE FROM customers WHERE id = 1",
+            True
         ),
         (
             "DROP blocked",

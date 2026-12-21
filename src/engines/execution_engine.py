@@ -6,6 +6,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from database.connection import engine
 from config.settings import settings
+from validator.query_type_validator import QueryTypeValidator
+from validator.permission_validator import PermissionValidator
 
 
 class SQLExecutionEngine:
@@ -19,57 +21,83 @@ class SQLExecutionEngine:
 
         result_data = {
             "success": False,
-            "query_type": "SELECT",
+            "query_type": None,
             "columns": [],
             "rows": [],
             "row_count": 0,
+            "affected_rows": 0,
             "execution_time_ms": 0,
             "error": None
         }
 
-        connection = None
-
         try:
-            # 1. Check execution configuration
             if not settings.ENABLE_QUERY_EXECUTION:
                 raise PermissionError("SQL execution is disabled.")
 
             if not sql or not sql.strip():
                 raise ValueError("SQL query cannot be empty.")
 
-            # 2. Open database connection
-            connection = self.engine.connect()
+            # Identify SQL operation
+            query_type = QueryTypeValidator.identify(sql)
+            result_data["query_type"] = query_type
 
-            # 3. Execute validated SELECT SQL
-            result = connection.execute(text(sql))
+            # Check operation permissions
+            PermissionValidator.validate(query_type)
 
-            # 4. Read column names
-            result_data["columns"] = list(result.keys())
+            # Execute inside a transaction
+            with self.engine.begin() as connection:
 
-            # 5. Fetch maximum permitted rows
-            rows = result.fetchmany(settings.MAX_RESULT_ROWS)
+                result = connection.execute(text(sql))
 
-            result_data["rows"] = [
-                list(row) for row in rows
-            ]
+                if query_type == "SELECT":
+                    result_data["columns"] = list(result.keys())
 
-            result_data["row_count"] = len(rows)
+                    rows = result.fetchmany(
+                        settings.MAX_RESULT_ROWS
+                    )
+
+                    result_data["rows"] = [
+                        list(row) for row in rows
+                    ]
+
+                    result_data["row_count"] = len(rows)
+
+                elif query_type in {
+                    "INSERT", "UPDATE", "DELETE"
+                }:
+                    result_data["affected_rows"] = (
+                        result.rowcount
+                    )
+
+                    result_data["row_count"] = (
+                        result.rowcount
+                    )
+
+                else:
+                    raise PermissionError(
+                        f"{query_type} is not supported "
+                        "by this execution engine yet."
+                    )
+
+                result.close()
+
             result_data["success"] = True
 
-            result.close()
-
-        except (SQLAlchemyError, PermissionError, ValueError) as error:
+        except (
+            SQLAlchemyError,
+            PermissionError,
+            ValueError
+        ) as error:
 
             result_data["error"] = str(error)
 
         except Exception as error:
 
-            result_data["error"] = f"Unexpected execution error: {error}"
+            result_data["error"] = (
+                f"Unexpected execution error: {error}"
+            )
 
         finally:
-
-            if connection is not None:
-                connection.close()
 
             result_data["execution_time_ms"] = round(
                 (time.perf_counter() - start_time) * 1000,

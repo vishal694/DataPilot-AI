@@ -1,20 +1,21 @@
 # Text-to-SQL with a Clarification Engine
 
-A Python command-line application that turns natural-language questions into SQL. It inspects the connected database schema, asks a follow-up question when the request is ambiguous, validates generated SQL, and executes the query. The database and SQL validator are currently configured for MySQL.
+A Python command-line application that classifies natural-language database requests, asks follow-up questions when needed, validates generated SQL, and executes supported operations against MySQL.
 
 [Read the architecture guide](./ARCHITECTURE.md) for module responsibilities, workflow diagrams, shared state, and execution boundaries.
 
 ## How it works
 
-1. Classifies the user's intent and requested database operation.
-2. Rejects requests unless they are classified as `SQL_QUERY` with a `SELECT` operation.
+1. Classifies the user's intent and requested database operation, then checks the operation permission.
+2. Rejects unsupported request categories or operations.
 3. Reads table, column, key, and index metadata from the configured MySQL database.
 4. Requests clarification when needed.
-5. Generates SQL through OpenRouter.
-6. Validates SQL as one `SELECT` or `UNION` statement and applies a maximum row limit.
-7. Executes the query and displays the results.
+5. Generates SQL through OpenRouter and verifies the generated operation matches the requested operation.
+6. Validates one SQL statement and applies operation-specific safeguards.
+7. Requests confirmation for schema-changing operations that reach the confirmation stage.
+8. Executes supported operations and displays the result.
 
-Schema queries, general questions, and non-`SELECT` SQL operations are currently rejected before schema inspection or SQL generation.
+The executor currently supports `SELECT`, `INSERT`, `UPDATE`, and `DELETE`. `UPDATE` and `DELETE` require a `WHERE` condition. `SHOW`, `CREATE`, and `ALTER` can pass earlier workflow checks but are not supported by the executor yet; `DROP` and `TRUNCATE` are blocked by the permission validator. General questions and unsupported operation categories are rejected.
 
 **Known dialect mismatch:** the SQL-generation prompt still requests PostgreSQL syntax, while validation parses MySQL. This can cause generated SQL to fail validation and retry.
 
@@ -59,4 +60,4 @@ Enter a question at the prompt. If the application needs more detail, answer its
 
 ## Safety note
 
-The active workflow restricts generated statements to `SELECT`/`UNION` queries and caps returned rows. The executor does not currently enforce a read-only transaction or apply `QUERY_TIMEOUT_SECONDS`; use a database account with read-only access and only the minimum permissions required. Never commit API keys, database credentials, or your `.env` file.
+`SELECT` results are capped by `MAX_RESULT_ROWS`. The executor can also run `INSERT`, `UPDATE`, and `DELETE`; these writes are enabled by default through the `ALLOW_*` settings, and DML is not confirmation-gated. The executor does not enforce a read-only transaction or apply `QUERY_TIMEOUT_SECONDS`. Use a database account with only the permissions the application needs, and disable write operations in configuration if they are not intended. Never commit API keys, database credentials, or your `.env` file.

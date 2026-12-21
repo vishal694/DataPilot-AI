@@ -6,25 +6,25 @@ class AgentState(TypedDict, total=False):
     question: str
 
     intent: Any
+    operation: str
+
+    policy_error: str
 
     schema_context: str
 
     clarification: Any
-
     clarification_answer: str
-
     final_question: str
 
     generated_sql: str
-
     explanation: str
-
-    validation_error: str | None
-
     attempts: int
+    validation_error: str
 
-    results: Any
+    confirmation_status: str
 
-    error: str
+    results: dict
+    execution_error: str
 
     status: str
+    error: str

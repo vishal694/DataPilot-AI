@@ -29,9 +29,9 @@ The workflow is the coordinator. It does not contain model prompts or database p
 ```mermaid
 flowchart TD
     Start([CLI receives a question]) --> Intent[Analyze intent]
-    Intent --> Gate{SQL_QUERY and SELECT?}
-    Gate -->|Yes| Schema[Inspect database schema]
-    Gate -->|No| Reject[Return rejected status and explanation]
+    Intent --> Policy[Check operation policy and permissions]
+    Policy -->|Allowed| Schema[Inspect database schema]
+    Policy -->|Rejected| Reject[Return rejected status and reason]
     Schema --> Clarify[Assess ambiguity]
     Clarify -->|Ready| Generate[Generate SQL]
     Clarify -->|Clarification required| Interrupt[Pause graph with a question]
@@ -39,16 +39,19 @@ flowchart TD
     Answer --> Resume[Resume graph with Command]
     Resume --> Generate
     Generate --> Validate[Parse and validate SQL]
-    Validate -->|Valid| Execute[Execute query]
+    Validate -->|Valid; confirmation required| Confirm[Request human confirmation]
+    Confirm -->|Approved| Execute[Execute query]
+    Confirm -->|Rejected| Reject
+    Validate -->|Valid; no confirmation required| Execute
     Execute --> Result([Return rows or execution error])
     Validate -->|Invalid; attempts remain| Retry[Pass validation error to generation]
     Retry --> Generate
     Validate -->|Invalid; retry limit reached| Failure([Return validation failure])
 ```
 
-The intent node classifies the request before any database schema access. Only `intent == "SQL_QUERY"` with `operation == "SELECT"` continues. Other operations, schema requests, and general questions terminate at the rejection node with an error, `status == "rejected"`, and the classifier explanation.
+The intent node classifies requests before database schema access. The operation-policy node accepts `SQL_QUERY` and `SCHEMA_QUERY` requests for operations enabled by `ALLOW_*`; unsupported categories, disabled execution, or disallowed operations terminate with `status == "rejected"`. Before execution, validation checks that generated SQL matches the classified operation. `CREATE`, `ALTER`, `DROP`, and `TRUNCATE` are designated for confirmation, but current permission and executor restrictions mean not all can reach successful execution.
 
-The CLI starts each accepted SQL question with `attempts = 0` and a new UUID thread ID. When the clarification node interrupts, the CLI displays the question, reason, and optional choices, then resumes the same graph invocation with the user's answer. The graph creates a `final_question` by appending that answer to the original question.
+The CLI starts each accepted request with `attempts = 0` and a new UUID thread ID. Clarification and confirmation nodes interrupt the graph for user input, then resume the same invocation. The graph creates a `final_question` by appending the clarification answer to the original question.
 
 The generation node increments `attempts` for each SQL generation. Invalid SQL is sent back to generation with the validation error until `MAX_SQL_RETRIES` is reached. A valid query goes to execution; a query that remains invalid at the limit goes to the failure node.
 
@@ -57,19 +60,19 @@ The generation node increments `attempts` for each SQL generation. Invalid SQL i
 | Area | Responsibility |
 | --- | --- |
 | `src/main.py` | Reads terminal input, creates a workflow thread ID, invokes/resumes the graph, and prints results. |
-| `src/graph/workflow.py` | Builds the LangGraph nodes and conditional routes. It rejects requests unless intent is `SQL_QUERY` and operation is `SELECT`, before schema inspection or SQL generation. |
-| `src/graph/state.py` | Defines the optional state fields shared between graph nodes in `AgentState`, including request status. |
+| `src/graph/workflow.py` | Builds the LangGraph nodes and conditional routes for intent classification, operation policy, clarification, generation, validation, confirmation, execution, and rejection. |
+| `src/graph/state.py` | Defines the optional state fields shared between graph nodes in `AgentState`, including operation policy, confirmation, execution errors, and request status. |
 | `src/engines/intent_engine.py` | Uses a structured model response to classify request intent and requested operation, and identify entities, filters, aggregation, confidence, and explanation. |
 | `src/engines/clarification_engine.py` | Uses the question, intent, and schema context to decide whether clarification is required. |
 | `src/engines/sql_generation_engine.py` | Generates SQL and an explanation using the request, schema, intent, clarification answer, and any prior validation error. Its prompt currently requests PostgreSQL SQL, which conflicts with the MySQL validator dialect. |
-| `src/engines/sql_validation_engine.py` | Parses MySQL SQL with SQLGlot, permits one `SELECT` or `UNION` statement, rejects unsafe operations, applies the configured row limit, and normalizes the SQL. |
-| `src/engines/execution_engine.py` | Executes SQL on the configured SQLAlchemy engine and returns success/error, columns, row arrays, row count, and elapsed time. It fetches at most `MAX_RESULT_ROWS`. |
+| `src/engines/sql_validation_engine.py` | Parses one MySQL statement, identifies its operation, checks operation permissions and dangerous constructs, caps `SELECT` results, and requires `WHERE` for `UPDATE` and `DELETE`. |
+| `src/engines/execution_engine.py` | Executes `SELECT`, `INSERT`, `UPDATE`, and `DELETE` in a SQLAlchemy transaction. It bounds fetched `SELECT` rows and returns affected-row counts for DML; other operations are rejected as unsupported. |
 | `src/engines/sql_repair_engine.py` | Provides an LLM-backed SQL repair helper. It is not called by the active workflow; retries currently ask the SQL-generation engine to regenerate SQL. |
 | `src/database/connection.py` | Creates the pooled SQLAlchemy engine from `DATABASE_URL`, with pool options from settings, and exposes connection test/disposal helpers. |
 | `src/database/dialect_manager.py` | Validates and returns the configured SQL dialect and its generation instructions. MySQL is currently the only supported dialect. |
 | `src/database/schema_inspector.py` | Reads table, column/nullability, primary-key, foreign-key, and index metadata through SQLAlchemy inspection; it does not call an LLM. |
-| `src/validator/permission_validator.py` | Checks configured operation permissions and blocks destructive operations; the active SQL workflow calls it only for `SELECT`. |
-| `src/validator/query_type_validator.py` | Identifies MySQL statement types as a standalone utility; it is not called by the active workflow. |
+| `src/validator/permission_validator.py` | Checks configured operation permissions and blocks `DROP`/`TRUNCATE`; used by validation and execution. |
+| `src/validator/query_type_validator.py` | Identifies MySQL statement types; used to compare requested and generated operations and by the execution engine. |
 | `src/core/llm.py` | Creates cached `ChatOpenAI` clients configured for OpenRouter and exposes structured-output clients. |
 | `src/prompts/templates.py` | Holds the intent-classification, clarification, and SQL-generation prompt templates. |
 | `src/schemas/ai_schemas.py` | Defines Pydantic response schemas for intent, clarification, and SQL generation. Intent results constrain intent categories and operation names. |
@@ -85,7 +88,8 @@ The generation node increments `attempts` for each SQL generation. Invalid SQL i
 | --- | --- |
 | `question` | Original user question. |
 | `intent` | Structured intent analysis result, including request category and operation. |
-| `status` | Request status, including `rejected` for unsupported intent/operation combinations. |
+| `operation` | Normalized operation selected by policy and checked against generated SQL. |
+| `policy_error` | Reason an intent or operation was rejected by the policy node. |
 | `schema_context` | Text description of database tables and relationships. |
 | `clarification` | Structured clarification decision and any proposed question/options. |
 | `clarification_answer` | Answer collected by the CLI after an interrupt. |
@@ -93,9 +97,12 @@ The generation node increments `attempts` for each SQL generation. Invalid SQL i
 | `generated_sql` | Current SQL candidate, replaced with normalized SQL after validation. |
 | `explanation` | Model-provided explanation for the SQL. |
 | `validation_error` | Latest SQL validation error, or `None` after successful validation. |
+| `confirmation_status` | Whether a confirmation-gated operation was approved or rejected. |
 | `attempts` | Number of SQL-generation attempts in this graph run. |
-| `results` | Execution result containing success, columns, rows, and row count, or an execution error. |
-| `error` | Rejection reason for unsupported requests or failure message when SQL retries are exhausted. |
+| `results` | Execution result containing success, columns/rows or affected-row count, and elapsed time. |
+| `execution_error` | Execution failure reason. |
+| `status` | Request outcome such as `processing`, `rejected`, `completed`, `execution_failed`, or `validation_failed`. |
+| `error` | Rejection or validation failure message. |
 
 The graph uses LangGraph's in-memory `MemorySaver`. The CLI generates a new thread ID for each submitted question, so the current implementation does not provide durable checkpoint storage or conversation continuity between separate questions.
 
@@ -117,11 +124,13 @@ The current retry path calls the SQL-generation engine again with the validation
 
 ## SQL validation and execution boundaries
 
-The validation engine parses using SQLGlot's MySQL dialect. It accepts a single `SELECT` or `UNION`, rejects non-read query types and forbidden write/DDL nodes, checks `ALLOW_SELECT`, and returns normalized MySQL SQL. The SQL-generation prompt currently asks for PostgreSQL syntax, so generated SQL and validator dialect may conflict. If there is no limit, validation adds `MAX_RESULT_ROWS`; if a numeric limit exceeds that setting, it caps it. Invalid limits or parse failures are returned as validation errors and can trigger a generation retry. Other `ALLOW_*` settings do not enable those operations in the workflow: the active validator rejects non-`SELECT`/`UNION` statements.
+The validation engine parses one statement using SQLGlot's MySQL dialect, identifies the operation, checks configured permissions, rejects unsafe constructs, and returns normalized SQL. It applies `MAX_RESULT_ROWS` to `SELECT`, and requires a `WHERE` clause for `UPDATE` and `DELETE`. The SQL-generation prompt currently asks for PostgreSQL syntax, so generated SQL and validator dialect may conflict. Invalid operations, limits, or parse failures are returned as validation errors and can trigger a generation retry.
 
-The execution engine executes the validated query through the configured SQLAlchemy engine and fetches at most `MAX_RESULT_ROWS` rows. It returns column names and row values as lists, along with a row count and elapsed time. Database, disabled-execution, and invalid-input errors are returned in the result for the CLI to display. The current executor does not establish a read-only transaction or apply `QUERY_TIMEOUT_SECONDS`; those protections must not be assumed.
+The policy layer recognizes `SELECT`, `SHOW`, `INSERT`, `UPDATE`, `DELETE`, `CREATE`, `ALTER`, `DROP`, and `TRUNCATE`, subject to `ENABLE_QUERY_EXECUTION` and their `ALLOW_*` settings. Only `SELECT`, `INSERT`, `UPDATE`, and `DELETE` are implemented in the executor. `SHOW`, `CREATE`, and `ALTER` fail as unsupported during execution; `DROP` and `TRUNCATE` are blocked by `PermissionValidator`, even if their corresponding settings are enabled. Schema-changing operations are designated for confirmation, but confirmation alone does not add executor support.
 
-These controls are defense in depth, not a substitute for database authorization. Configure `DATABASE_URL` with a database identity that has only the required read permissions.
+The execution engine runs supported statements in a SQLAlchemy transaction. It fetches at most `MAX_RESULT_ROWS` for `SELECT` and returns affected-row counts for `INSERT`, `UPDATE`, and `DELETE`. Database, disabled-execution, and invalid-input errors are returned for display. It does not enforce a read-only transaction or apply `QUERY_TIMEOUT_SECONDS`; DML writes are enabled by default. Configure database grants and `ALLOW_*` settings to enforce least privilege.
+
+These controls are defense in depth, not a substitute for database authorization. Configure `DATABASE_URL` with an identity limited to the exact operations the application needs; use read-only grants if write operations are disabled.
 
 ## Source layout
 
