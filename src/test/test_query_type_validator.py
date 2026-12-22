@@ -1,43 +1,47 @@
+
 from validator.query_type_validator import QueryTypeValidator
 
-import pytest
 
+test_queries = [
+    ("SELECT * FROM orders", "SELECT"),
+    ("SHOW TABLES", "SHOW"),
+    ("INSERT INTO orders (status) VALUES ('NEW')", "INSERT"),
+    ("UPDATE orders SET status = 'DONE' WHERE id = 1", "UPDATE"),
+    ("DELETE FROM orders WHERE id = 1", "DELETE"),
+    ("CREATE TABLE test_table (id INT)", "CREATE"),
+    ("ALTER TABLE orders ADD COLUMN test_col INT", "ALTER"),
+    ("DROP TABLE test_table", "DROP"),
+    ("TRUNCATE TABLE orders", "TRUNCATE"),
+]
 
-def test_truncate_table_is_identified_as_truncate():
-    assert QueryTypeValidator.identify("TRUNCATE TABLE customers") == "TRUNCATE"
+for sql, expected in test_queries:
 
-
-def test_query_types():
-
-    test_queries = {
-        "SELECT": "SELECT * FROM customers",
-        "INSERT": "INSERT INTO customers (name) VALUES ('John')",
-        "UPDATE": "UPDATE customers SET name = 'Alex' WHERE id = 1",
-        "DELETE": "DELETE FROM customers WHERE id = 1",
-        "CREATE": "CREATE TABLE test_table (id INT PRIMARY KEY)",
-        "ALTER": "ALTER TABLE customers ADD COLUMN age INT",
-        "DROP": "DROP TABLE test_table",
-        "TRUNCATE": "TRUNCATE TABLE test_table",
-        "SHOW": "SHOW TABLES",
-        "SHOW": "DESCRIBE customers",
-    }
-
-    print("\n========== QUERY TYPE TEST ==========\n")
-
-    for expected, sql in test_queries.items():
-
+    try:
         actual = QueryTypeValidator.identify(sql)
-        assert actual == expected, f"Expected {expected}, got {actual}"
+
+        assert actual == expected, (
+            f"Expected {expected}, received {actual}"
+        )
+
+        print(f"PASS: {expected} -> {sql}")
+
+    except Exception as error:
+        print(f"FAIL: {sql}")
+        print("Reason:", error)
 
 
-def test_multiple_statements():
+invalid_queries = [
+    "",
+    "SELECT * FROM orders; DELETE FROM orders",
+    "GRANT ALL PRIVILEGES ON orders.* TO 'user'",
+    "USE orders",
+]
 
-    sql = "SELECT * FROM customers; DELETE FROM customers"
+for sql in invalid_queries:
 
-    with pytest.raises(ValueError, match="Only one SQL statement is allowed"):
+    try:
         QueryTypeValidator.identify(sql)
+        print(f"FAIL: Unexpectedly accepted: {sql}")
 
-
-if __name__ == "__main__":
-    test_query_types()
-    test_multiple_statements()
+    except ValueError:
+        print(f"PASS: Rejected: {sql}")

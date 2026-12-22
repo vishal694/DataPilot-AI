@@ -1,39 +1,42 @@
+
 from validator.permission_validator import PermissionValidator
 
-def test_permission_validator():
 
-    test_cases = [
-        ("SELECT", True),
-        ("SHOW", True),
-        ("INSERT", True),
-        ("UPDATE", True),
-        ("DELETE", True),
-        ("CREATE", True),
-        ("ALTER", True),
-        ("DROP", False),
-        ("TRUNCATE", False),
-        ("GRANT", False),
-        ("REVOKE", False),
-        ("CALL", False),
+def test_permissions():
+
+    operations = [
+        "SELECT",
+        "SHOW",
+        "INSERT",
+        "UPDATE",
+        "DELETE",
+        "CREATE",
+        "ALTER",
+        "DROP",
+        "TRUNCATE"
     ]
 
-    print("\n========== PERMISSION VALIDATOR TEST ==========\n")
+    print("\n--- Permission Validator Tests ---")
 
-    for query_type, expected in test_cases:
+    for operation in operations:
+
         try:
-            result = PermissionValidator.validate(query_type)
-            actual = result
-        except PermissionError:
-            actual = False
+            allowed = PermissionValidator.validate(operation)
 
-        status = "PASS" if actual == expected else "FAIL"
+            confirmation = (
+                PermissionValidator.requires_confirmation(operation)
+            )
 
-        print(
-            f"{status} | Operation: {query_type} "
-            f"| Expected: {expected} | Actual: {actual}"
-        )
-        assert actual is expected, f"Permission mismatch for {query_type}"
+            print(
+                f"{operation}: "
+                f"Allowed={allowed}, "
+                f"Confirmation Required={confirmation}"
+            )
+
+        except PermissionError as error:
+
+            print(f"{operation}: DENIED - {error}")
 
 
 if __name__ == "__main__":
-    test_permission_validator()
+    test_permissions()

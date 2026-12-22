@@ -10,9 +10,8 @@ from database.dialect_manager import DialectManager
 
 class SQLValidationEngine:
 
-    # Supported SQL operations and their SQLGlot AST classes.
     OPERATION_CLASSES = {
-        "SELECT": ("Select", "Union"),
+        "SELECT": ("Select", "Union", "Intersect", "Except"),
         "INSERT": ("Insert",),
         "UPDATE": ("Update",),
         "DELETE": ("Delete",),
@@ -20,10 +19,23 @@ class SQLValidationEngine:
         "ALTER": ("Alter",),
         "DROP": ("Drop",),
         "TRUNCATE": ("TruncateTable",),
-        "SHOW": ("Show",),
+        "SHOW": ("Show", "Describe"),
     }
 
+    FORBIDDEN_NODES = (
+        "Command",
+        "Transaction",
+        "Commit",
+        "Rollback",
+        "Grant",
+        "Revoke",
+        "Call",
+        "Lock",
+        "Into",
+    )
+
     def _identify_operation(self, expression):
+        """Identify SQL operation using its AST root."""
 
         for operation, class_names in self.OPERATION_CLASSES.items():
 
@@ -31,8 +43,9 @@ class SQLValidationEngine:
 
                 node_class = getattr(exp, class_name, None)
 
-                if node_class is not None and isinstance(
-                    expression, node_class
+                if (
+                    node_class is not None
+                    and isinstance(expression, node_class)
                 ):
                     return operation
 
@@ -41,6 +54,7 @@ class SQLValidationEngine:
         )
 
     def _validate_single_statement(self, sql, dialect):
+        """Allow exactly one SQL statement."""
 
         statements = sqlglot.parse(
             sql,
@@ -61,23 +75,11 @@ class SQLValidationEngine:
         return statements[0]
 
     def _validate_dangerous_nodes(self, expression):
-
-        # Block operations that are not supported by this engine.
-        forbidden_names = (
-            "Command",
-            "Transaction",
-            "Commit",
-            "Rollback",
-            "Grant",
-            "Revoke",
-            "Call",
-            "Lock",
-            "Into",
-        )
+        """Reject unsupported or dangerous AST constructs."""
 
         forbidden_classes = tuple(
             node_class
-            for name in forbidden_names
+            for name in self.FORBIDDEN_NODES
             if (node_class := getattr(exp, name, None)) is not None
         )
 
@@ -89,6 +91,7 @@ class SQLValidationEngine:
                 )
 
     def _validate_select(self, expression):
+        """Enforce maximum SELECT result rows."""
 
         max_rows = settings.MAX_RESULT_ROWS
 
@@ -100,36 +103,33 @@ class SQLValidationEngine:
         limit = expression.args.get("limit")
 
         if limit is None:
+            return expression.limit(max_rows)
 
+        limit_expression = limit.expression
+
+        if not isinstance(limit_expression, exp.Literal):
+            raise ValueError("Invalid SQL LIMIT.")
+
+        if limit_expression.is_string:
+            raise ValueError("Invalid SQL LIMIT.")
+
+        try:
+            requested_limit = int(limit_expression.this)
+
+        except (TypeError, ValueError):
+            raise ValueError("Invalid SQL LIMIT.")
+
+        if requested_limit < 0:
+            raise ValueError("LIMIT cannot be negative.")
+
+        if requested_limit > max_rows:
             expression = expression.limit(max_rows)
-
-        else:
-
-            limit_expression = limit.expression
-
-            if not isinstance(limit_expression, exp.Literal):
-                raise ValueError("Invalid SQL LIMIT.")
-
-            if limit_expression.is_string:
-                raise ValueError("Invalid SQL LIMIT.")
-
-            try:
-                requested_limit = int(limit_expression.this)
-
-            except (TypeError, ValueError):
-                raise ValueError("Invalid SQL LIMIT.")
-
-            if requested_limit < 0:
-                raise ValueError("LIMIT cannot be negative.")
-
-            if requested_limit > max_rows:
-                expression = expression.limit(max_rows)
 
         return expression
 
     def _validate_update(self, expression):
+        """Require WHERE for UPDATE."""
 
-        # Prevent accidental updates to every row.
         if expression.args.get("where") is None:
             raise ValueError(
                 "UPDATE requires a WHERE condition."
@@ -138,8 +138,8 @@ class SQLValidationEngine:
         return expression
 
     def _validate_delete(self, expression):
+        """Require WHERE for DELETE."""
 
-        # Prevent accidental deletion of every row.
         if expression.args.get("where") is None:
             raise ValueError(
                 "DELETE requires a WHERE condition."
@@ -148,50 +148,43 @@ class SQLValidationEngine:
         return expression
 
     def validate(self, sql: str):
+        """Validate SQL and return normalized SQL."""
 
         try:
 
-            # 1. Validate input.
-            if not sql or not sql.strip():
-                return False, None, "SQL query cannot be empty."
+            if not isinstance(sql, str) or not sql.strip():
+                raise ValueError(
+                    "SQL query cannot be empty."
+                )
 
-            # 2. Get configured database dialect.
             dialect = DialectManager.get_dialect()
 
-            # 3. Parse exactly one SQL statement.
+            # 1. Parse one statement.
             expression = self._validate_single_statement(
                 sql,
                 dialect
             )
 
-            # 4. Identify the requested SQL operation.
+            # 2. Identify operation.
             operation = self._identify_operation(expression)
 
-            # 5. Check operation permission.
+            # 3. Check operation permission.
             PermissionValidator.validate(operation)
 
-            # 6. Block unsupported dangerous constructs.
+            # 4. Reject dangerous constructs.
             self._validate_dangerous_nodes(expression)
 
-            # 7. Apply operation-specific validation.
-            if operation in {"SELECT"}:
-
+            # 5. Apply operation-specific validation.
+            if operation == "SELECT":
                 expression = self._validate_select(expression)
 
             elif operation == "UPDATE":
-
                 expression = self._validate_update(expression)
 
             elif operation == "DELETE":
-
                 expression = self._validate_delete(expression)
 
-            # INSERT, CREATE, ALTER, DROP, TRUNCATE and SHOW
-            # proceed after operation and permission validation.
-            # Additional operation-specific safeguards belong
-            # in the execution and permission layers.
-
-            # 8. Normalize SQL using configured dialect.
+            # 6. Normalize SQL.
             normalized_sql = expression.sql(
                 dialect=dialect
             )
