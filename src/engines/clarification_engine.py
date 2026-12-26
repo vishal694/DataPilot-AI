@@ -5,7 +5,7 @@ from core.llm import LLMFactory
 from schemas.ai_schemas import ClarificationResult
 from prompts.templates import CLARIFICATION_PROMPT
 
-
+# use this engine to analyze the user's question, detected intent, and database schema to determine if clarification is needed.
 class ClarificationEngine:
 
     def __init__(self):

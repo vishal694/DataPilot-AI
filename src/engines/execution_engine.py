@@ -14,7 +14,7 @@ from validator.permission_validator import PermissionValidator
 
 logger = logging.getLogger(__name__)
 
-
+# use this engine to execute SQL queries against the database, handling read, DML, and DDL operations.
 class SQLExecutionEngine:
 
     READ_OPERATIONS = {"SELECT", "SHOW"}

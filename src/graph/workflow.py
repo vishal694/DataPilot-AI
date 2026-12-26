@@ -388,7 +388,10 @@ def build_workflow():
         result = execution_engine.execute(
             state["generated_sql"],
             thread_id=state.get("thread_id"),
-            user_request=state.get("question")
+            user_request=state.get("question"),
+            confirmed=(
+                state.get("confirmation_status") == "approved"
+            )
         )
 
         if not result.get("success", False):

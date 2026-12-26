@@ -6,6 +6,8 @@ from schemas.ai_schemas import SQLGenerationResult
 from prompts.templates import SQL_GENERATION_PROMPT
 
 
+# use this engine to generate SQL queries based on the user's question, database schema, detected intent, and
+# any clarification answers or validation errors.
 class SQLGenerationEngine:
 
     def __init__(self):

@@ -7,7 +7,7 @@ from config.settings import settings
 from validator.permission_validator import PermissionValidator
 from database.dialect_manager import DialectManager
 
-
+# use this engine to validate SQL queries before execution, ensuring they adhere to safety and permission rules.
 class SQLValidationEngine:
 
     OPERATION_CLASSES = {

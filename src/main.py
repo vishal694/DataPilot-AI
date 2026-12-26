@@ -3,6 +3,7 @@ import uuid
 
 from langgraph.types import Command
 from graph.workflow import build_workflow
+from voice.voice_controller import VoiceController
 
 
 def display_results(state):
@@ -160,59 +161,119 @@ def run_workflow(graph, question, config, thread_id):
     return state
 
 
+
 def main():
 
     print("\n==========================================")
-    print("       DATAPILOT AI - TEXT TO SQL")
+    print("          DATAPILOT AI")
+    print("       TEXT + VOICE TO SQL")
     print("==========================================")
 
-    graph = build_workflow()
+    try:
+        graph = build_workflow()
+        voice_controller = VoiceController()
 
-    print("\nDataPilot AI started.")
-    print("Type 'exit' to close application.")
+        print("\nDataPilot AI started.")
+        print("Press Ctrl+C anytime to exit.")
 
-    while True:
+        while True:
 
-        question = input("\nEnter your question: ").strip()
+            try:
+                print("\nSelect input mode:")
+                print("1. Text input")
+                print("2. Voice input")
+                print("3. Exit")
 
-        if question.lower() in {"exit", "quit"}:
-            print("\nApplication closed.")
-            break
+                choice = input("\nEnter choice: ").strip()
 
-        if not question:
-            print("Please enter a valid question.")
-            continue
+                if choice == "3":
+                    print("\nApplication closed.")
+                    break
 
-        # A separate conversation thread for each question.
-        thread_id = str(uuid.uuid4())
+                elif choice == "1":
 
-        config = {
-            "configurable": {
-                "thread_id": thread_id
-            },
-            "run_name": "DataPilot AI Workflow",
-            "tags": ["datapilot-ai", "text-to-sql"],
-            "metadata": {
-                "application": "DataPilot AI"
-            }
-        }
+                    question = input(
+                        "\nEnter your database question: "
+                    ).strip()
 
-        try:
+                elif choice == "2":
 
-            state = run_workflow(
-                graph=graph,
-                question=question,
-                config=config,
-                thread_id=thread_id
-            )
+                    transcription = voice_controller.capture_question(
+                        duration=7
+                    )
 
-            display_results(state)
+                    if not transcription["success"]:
+                        print(
+                            "\nTranscription failed:",
+                            transcription["message"]
+                        )
+                        continue
 
-        except KeyboardInterrupt:
-            print("\nCurrent operation interrupted.")
+                    question = transcription["text"]
 
-        except Exception as error:
-            print("\nApplication Error:", str(error))
+                    print("\nRecognized text:", question)
+
+                    approval = input(
+                        "\nProceed with this question? (yes/no): "
+                    ).strip().lower()
+
+                    if approval not in {"yes", "y"}:
+                        print("Voice request cancelled.")
+                        continue
+
+                else:
+                    print("Invalid choice.")
+                    continue
+
+                if not question:
+                    print("Please enter a valid question.")
+                    continue
+
+                thread_id = str(uuid.uuid4())
+
+                config = {
+                    "configurable": {
+                        "thread_id": thread_id
+                    },
+                    "run_name": "DataPilot AI Workflow",
+                    "tags": ["datapilot-ai", "text-to-sql"],
+                    "metadata": {
+                        "application": "DataPilot AI",
+                        "input_mode": (
+                            "voice" if choice == "2" else "text"
+                        )
+                    }
+                }
+
+                state = run_workflow(
+                    graph=graph,
+                    question=question,
+                    config=config,
+                    thread_id=thread_id
+                )
+
+                display_results(state)
+
+            except KeyboardInterrupt:
+                print("\n\nCtrl+C detected.")
+                print("DataPilot AI shutting down safely.")
+                break
+
+            except EOFError:
+                print("\nInput stream closed.")
+                break
+
+            except Exception as error:
+                print("\nApplication Error:", str(error))
+
+    except KeyboardInterrupt:
+        print("\n\nDataPilot AI startup interrupted.")
+
+    except Exception as error:
+        print("\nStartup Error:", str(error))
+
+    finally:
+        print("\nDataPilot AI stopped.")
 
 
 if __name__ == "__main__":

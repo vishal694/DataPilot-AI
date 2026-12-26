@@ -7,7 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from database.connection import engine
 
-
+# use this engine to inspect the database schema and retrieve metadata such as tables, columns, primary keys, foreign keys, and indexes.
 class SchemaInspector:
 
     def __init__(self):

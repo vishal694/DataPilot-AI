@@ -23,3 +23,6 @@ pytest-asyncio
 httpx
 pymysql
 langgraph-checkpoint-sqlite
+SpeechRecognition
+pyttsx3
+av==18.1.1
