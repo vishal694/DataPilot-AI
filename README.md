@@ -1,6 +1,6 @@
-# Text-to-SQL with a Clarification Engine
+# DataPilot AI: Text-to-SQL with Voice Input
 
-A Python command-line application that classifies natural-language database requests, asks follow-up questions when needed, validates generated SQL, and executes supported operations against MySQL.
+A Python command-line application that accepts database questions through text or voice, asks follow-up questions when needed, validates generated SQL, and executes supported operations against MySQL.
 
 [Read the architecture guide](./ARCHITECTURE.md) for module responsibilities, workflow diagrams, shared state, and execution boundaries.
 
@@ -16,6 +16,23 @@ A Python command-line application that classifies natural-language database requ
 8. Executes supported operations and displays the result.
 
 The executor currently supports `SELECT`, `INSERT`, `UPDATE`, and `DELETE`. `UPDATE` and `DELETE` require a `WHERE` condition. `SHOW`, `CREATE`, and `ALTER` can pass earlier workflow checks but are not supported by the executor yet; `DROP` and `TRUNCATE` are blocked by the permission validator. General questions and unsupported operation categories are rejected.
+
+## Voice input
+
+The CLI can record a microphone question, transcribe it locally with Faster Whisper, and ask for confirmation before running the query workflow.
+
+- Voice mode records up to 7 seconds of audio per request.
+- Transcription uses the English `base.en` Faster Whisper model on CPU.
+- Audio is stored as a WAV file under `data/audio/`.
+- The recognized text is displayed before you confirm or cancel the request.
+
+Voice mode requires a working microphone and the following additional Python packages:
+
+```powershell
+python -m pip install faster-whisper sounddevice soundfile
+```
+
+On Windows, microphone access must be allowed for the terminal application.
 
 **Known dialect mismatch:** the SQL-generation prompt still requests PostgreSQL syntax, while validation parses MySQL. This can cause generated SQL to fail validation and retry.
 
@@ -56,7 +73,13 @@ From the project root:
 python src\main.py
 ```
 
-Enter a question at the prompt. If the application needs more detail, answer its clarification question. Type `exit` or `quit` to close it.
+Choose an input mode from the menu:
+
+1. **Text input** - type a database question directly.
+2. **Voice input** - speak a database question, review the recognized text, and confirm or cancel it.
+3. **Exit** - close the application.
+
+If the application needs more detail, answer its clarification question. You can also press `Ctrl+C` to exit.
 
 ## Safety note
 
