@@ -6,7 +6,12 @@ This document describes the architecture implemented by the current code. The pr
 
 ```mermaid
 flowchart LR
-    User[User] -->|Natural-language question and answers| CLI[CLI: src/main.py]
+    User[User] -->|Text question or speech| CLI[CLI: src/main.py]
+    CLI -->|Text mode| TextInput[Text question]
+    CLI -->|Voice mode| Recorder[Audio recorder]
+    Recorder -->|16 kHz mono WAV| STT[Faster Whisper transcription]
+    STT -->|Recognized text and confirmation| CLI
+    TextInput -->|Natural-language question and answers| Workflow
     CLI -->|Invoke and resume| Workflow[LangGraph workflow]
     Workflow -->|Intent, clarification, SQL generation| LLMFactory[LLMFactory]
     LLMFactory -->|Structured model requests| OpenRouter[OpenRouter API]
@@ -28,7 +33,13 @@ The workflow is the coordinator. It does not contain model prompts or database p
 
 ```mermaid
 flowchart TD
-    Start([CLI receives a question]) --> Intent[Analyze intent]
+    Start([CLI receives a text or voice request]) --> Voice{Voice mode?}
+    Voice -->|Yes| Record[Record 7-second microphone input]
+    Record --> Transcribe[Transcribe 16 kHz mono WAV locally]
+    Transcribe --> ConfirmText[Display text and ask for confirmation]
+    ConfirmText -->|Approved| Intent
+    ConfirmText -->|Rejected| Cancel([Cancel voice request])
+    Voice -->|No| Intent[Analyze intent]
     Intent --> Policy[Check operation policy and permissions]
     Policy -->|Allowed| Schema[Inspect database schema]
     Policy -->|Rejected| Reject[Return rejected status and reason]
@@ -55,11 +66,17 @@ The CLI starts each accepted request with `attempts = 0` and a new UUID thread I
 
 The generation node increments `attempts` for each SQL generation. Invalid SQL is sent back to generation with the validation error until `MAX_SQL_RETRIES` is reached. A valid query goes to execution; a query that remains invalid at the limit goes to the failure node.
 
+The CLI is the input boundary for both modes. Text mode passes the entered question directly to `run_workflow`. Voice mode delegates recording and transcription to `VoiceController`, displays the recognized text, and returns to the input menu if the user cancels or if transcription fails. Approved voice text is then passed through the same LangGraph workflow and thread/config handling as text input. Recorded audio is stored under `data/audio/`.
+
 ## Components and responsibilities
 
 | Area | Responsibility |
 | --- | --- |
 | `src/main.py` | Reads terminal input, creates a workflow thread ID, invokes/resumes the graph, and prints results. |
+| `src/voice/voice_controller.py` | Coordinates microphone capture, speech-to-text transcription, and the voice-request result returned to the CLI. |
+| `src/voice/audio_recorder.py` | Records mono 16 kHz WAV audio with `sounddevice`, writes it to `data/audio/`, and validates recording duration. |
+| `src/voice/speech_to_text.py` | Lazy-loads Faster Whisper and transcribes WAV files into English text using CPU/integer-quantized model settings. |
+| `src/voice/voice_config.py` | Defines audio format, recording limits, Whisper model/device settings, and the project audio directory. |
 | `src/graph/workflow.py` | Builds the LangGraph nodes and conditional routes for intent classification, operation policy, clarification, generation, validation, confirmation, execution, and rejection. |
 | `src/graph/state.py` | Defines the optional state fields shared between graph nodes in `AgentState`, including operation policy, confirmation, execution errors, and request status. |
 | `src/engines/intent_engine.py` | Uses a structured model response to classify request intent and requested operation, and identify entities, filters, aggregation, confidence, and explanation. |
@@ -144,6 +161,7 @@ src/
   prompts/      Prompt templates
   schemas/      Structured Pydantic response schemas
   validator/    Standalone query-type and permission validation helpers
+  voice/        Microphone recording and local speech-to-text
   test/         Tests and development/debug scripts
   main.py       Interactive CLI entry point
 ```
