@@ -1,9 +1,15 @@
 
+# ==========================================
+# API AND APPLICATION FRAMEWORK
+# ==========================================
 fastapi
 uvicorn[standard]
 pydantic
 pydantic-settings
 
+# ==========================================
+# LANGCHAIN AND GENERATIVE AI
+# ==========================================
 langchain
 langchain-core
 langchain-openai
@@ -11,18 +17,35 @@ langchain-openrouter
 langgraph
 langsmith
 
+# ==========================================
+# DATABASE AND SQL
+# ==========================================
 sqlalchemy
 psycopg[binary]
-
+pymysql
 sqlglot
+
+# ==========================================
+# CONFIGURATION AND DATA PROCESSING
+# ==========================================
 python-dotenv
 pandas
 
-pytest
-pytest-asyncio
-httpx
-pymysql
+# ==========================================
+# LANGGRAPH MEMORY AND CHECKPOINTS
+# ==========================================
 langgraph-checkpoint-sqlite
+
+# ==========================================
+# SPEECH AND AUDIO
+# ==========================================
 SpeechRecognition
 pyttsx3
 av==18.1.1
+
+# ==========================================
+# TESTING
+# ==========================================
+pytest
+pytest-asyncio
+httpx
